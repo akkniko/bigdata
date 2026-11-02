@@ -137,9 +137,7 @@ def multiple_linear_regression() -> None:
     plt.close()
 
 
-# ---------------------------------------------------------------------------
 # Загрузка среднегодовых температур Санкт-Петербурга
-# ---------------------------------------------------------------------------
 
 def normalize_column_name(column: object) -> str:
     if isinstance(column, tuple):
@@ -263,9 +261,7 @@ def load_annual_temperatures() -> pd.DataFrame:
     return result
 
 
-# ---------------------------------------------------------------------------
 # 3) Полиномиальная регрессия и прямой отбор степени
-# ---------------------------------------------------------------------------
 
 def make_polynomial_design(z: np.ndarray, degree: int) -> pd.DataFrame:
     """Создаёт матрицу регрессоров: 1, z, z², ..., z^degree."""
@@ -409,7 +405,6 @@ def polynomial_regression() -> None:
     plt.savefig(OUTPUT_DIR / "temperature_polynomial_models.png", dpi=170)
     plt.close()
 
-    # График изменения R² при последовательном добавлении степеней.
     plt.figure(figsize=(8, 5))
     plt.plot(
         selection_table["degree"],
@@ -439,7 +434,6 @@ def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     multiple_linear_regression()
     polynomial_regression()
-    print("\nЛабораторная работа выполнена.")
 
 
 if __name__ == "__main__":
