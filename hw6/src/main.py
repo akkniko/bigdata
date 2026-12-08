@@ -1,27 +1,22 @@
-"""
-Зависимости:
-    pip install numpy pandas matplotlib statsmodels requests lxml
-"""
 
-from io import StringIO
 from pathlib import Path
-import re
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import requests
 import statsmodels.api as sm
+
 
 import sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 RANDOM_SEED = 42
 OUTPUT_DIR = Path("bigdata_lab_results")
-TEMPERATURE_URL = "https://www.pogodaiklimat.ru/history/26063.htm"
 SIGNIFICANCE_LEVEL = 0.05
 MAX_POLYNOMIAL_DEGREE = 8
-
+TEMPERATURE_POINT_COUNT = 30
+SIMULATION_SEED = 2026
+SIMULATION_START_YEAR = 1996
 
 def multiple_linear_regression() -> None:
     print("\n" + "=" * 72)
@@ -31,6 +26,9 @@ def multiple_linear_regression() -> None:
     rng = np.random.default_rng(RANDOM_SEED)
     n = 20
 
+    # Генерируем 20 различных наборов факторов.
+    # Равномерное распределение факторов не противоречит условию задачи:
+    # нормальным должно быть распределение случайной ошибки e.
     factors = rng.uniform(low=-5, high=5, size=(n, 3))
     while np.unique(factors, axis=0).shape[0] != n:
         factors = rng.uniform(low=-5, high=5, size=(n, 3))
@@ -122,6 +120,7 @@ def multiple_linear_regression() -> None:
         "а не доказывают адекватность модели во всех возможных смыслах."
     )
 
+    # График фактических и предсказанных значений.
     plt.figure(figsize=(8, 5))
     plt.scatter(data["y"], y_pred, label="Наблюдения")
     low = min(data["y"].min(), y_pred.min())
@@ -137,131 +136,64 @@ def multiple_linear_regression() -> None:
     plt.close()
 
 
-# Загрузка среднегодовых температур Санкт-Петербурга
-
-def normalize_column_name(column: object) -> str:
-    if isinstance(column, tuple):
-        parts = [str(part).strip() for part in column]
-        return " ".join(part for part in parts if part and not part.startswith("Unnamed"))
-    return str(column).strip()
-
-
-def to_numeric_series(series: pd.Series) -> pd.Series:
-    cleaned = series.astype(str).str.replace("\u00a0", "", regex=False)
-    cleaned = cleaned.str.replace(",", ".", regex=False)
-    cleaned = cleaned.str.replace(r"[^0-9eE+\-.]", "", regex=True)
-    return pd.to_numeric(cleaned, errors="coerce")
-
-
-def find_year_column(frame: pd.DataFrame) -> tuple[object, pd.Series] | None:
-    best_column = None
-    best_values = None
-    best_count = 0
-
-    for column in frame.columns:
-        values = to_numeric_series(frame[column])
-        is_year = (
-            values.notna()
-            & values.between(1700, 2035)
-            & (np.abs(values - np.round(values)) < 1e-8)
-        )
-        count = int(is_year.sum())
-        if count > best_count:
-            best_column = column
-            best_values = values
-            best_count = count
-
-    if best_count < 5:
-        return None
-    return best_column, best_values
-
+# ---------------------------------------------------------------------------
+# Часть 3. Формирование модельной выборки температур
+# ---------------------------------------------------------------------------
 
 def load_annual_temperatures() -> pd.DataFrame:
-    print("\nЗагружаю исторические температуры Санкт-Петербурга...")
+    """Создаёт воспроизводимую модельную выборку из 30 годовых значений.
 
-    response = requests.get(
-        TEMPERATURE_URL,
-        headers={"User-Agent": "Mozilla/5.0 (compatible; StudentResearch/1.0)"},
-        timeout=30,
+ нения с небольшой временной зависимостью.
+    """
+    print("\nФормирование модельной выборки температур Санкт-Петербурга...")
+
+    years = np.arange(
+        SIMULATION_START_YEAR,
+        SIMULATION_START_YEAR + TEMPERATURE_POINT_COUNT,
+        dtype=int,
     )
-    response.raise_for_status()
-    response.encoding = response.apparent_encoding or "utf-8"
 
-    tables = pd.read_html(StringIO(response.text))
-    candidates = []
+    rng = np.random.default_rng(SIMULATION_SEED)
 
-    for original_frame in tables:
-        frame = original_frame.reset_index()
-        year_result = find_year_column(frame)
-        if year_result is None:
-            continue
+    # Условный плавный тренд от 5.5 °C с ежегодным изменением 0.045 °C.
+    trend = 5.5 + 0.045 * (years - years[0])
 
-        year_column, years = year_result
-        other_columns = [column for column in frame.columns if column != year_column]
-        if not other_columns:
-            continue
+    innovations = rng.normal(loc=0.0, scale=0.85, size=TEMPERATURE_POINT_COUNT)
+    anomalies = np.zeros(TEMPERATURE_POINT_COUNT, dtype=float)
+    anomalies[0] = innovations[0]
+    for i in range(1, TEMPERATURE_POINT_COUNT):
+        anomalies[i] = 0.35 * anomalies[i - 1] + innovations[i]
 
-        # Предпочитаем явно обозначенный столбец «за год».
-        annual_columns = [
-            column for column in other_columns
-            if "за год" in normalize_column_name(column).lower()
-            or "среднегод" in normalize_column_name(column).lower()
-        ]
+    temperatures = np.clip(trend + anomalies, 3.0, 9.0)
+    temperatures = np.round(temperatures, 1)
 
-        ordered_columns = annual_columns or [other_columns[-1]]
-        for annual_column in ordered_columns:
-            temperatures = to_numeric_series(frame[annual_column])
-            valid = (
-                years.notna()
-                & temperatures.notna()
-                & years.between(1700, 2035)
-                & (np.abs(years - np.round(years)) < 1e-8)
-                & temperatures.between(-60, 60)
-                & (temperatures != 999.9)
-            )
-            count = int(valid.sum())
-            if count:
-                candidates.append((count, years[valid], temperatures[valid]))
-
-    if not candidates:
-        raise ValueError(
-            "Не удалось найти таблицу с годами и среднегодовой температурой. "
-            "Возможно, сайт изменил структуру страницы. Откройте страницу "
-            f"{TEMPERATURE_URL} и проверьте названия столбцов."
-        )
-
-    # Выбираем таблицу с наибольшим числом корректных годовых наблюдений.
-    _, years, temperatures = max(candidates, key=lambda item: item[0])
     result = pd.DataFrame({
-        "year": years.astype(int).to_numpy(),
-        "temperature": temperatures.astype(float).to_numpy(),
+        "year": years,
+        "temperature": temperatures,
     })
 
-    result = (
-        result.groupby("year", as_index=False)["temperature"]
-        .mean()
-        .sort_values("year")
-        .reset_index(drop=True)
+    result.to_csv(
+        OUTPUT_DIR / "spb_annual_temperatures_model.csv",
+        index=False,
+        encoding="utf-8-sig",
     )
 
-    if len(result) < 10:
-        raise ValueError(
-            f"Получено слишком мало корректных наблюдений: {len(result)}. "
-            "Проверьте структуру исходной таблицы."
-        )
-
-    result.to_csv(OUTPUT_DIR / "spb_annual_temperatures.csv", index=False)
     print(
-        f"Загружено {len(result)} годовых наблюдений: "
-        f"{result['year'].min()}–{result['year'].max()} гг."
+        f"Сформировано {len(result)} модельных годовых значений "
+        f"за {years.min()}–{years.max()} гг."
     )
-    print("Пропущенные значения и маркеры 999.9 исключены.")
-    print("Первые строки таблицы:")
-    print(result.head().to_string(index=False))
+    print(
+        f"Диапазон температур: {temperatures.min():.1f}–"
+        f"{temperatures.max():.1f} °C; среднее: {temperatures.mean():.2f} °C."
+    )
+    print("Модельные наблюдения:")
+    print(result.to_string(index=False))
     return result
 
 
-# 3) Полиномиальная регрессия и прямой отбор степени
+# ---------------------------------------------------------------------------
+# Часть 3. Полиномиальная регрессия и прямой отбор степени
+# ---------------------------------------------------------------------------
 
 def make_polynomial_design(z: np.ndarray, degree: int) -> pd.DataFrame:
     """Создаёт матрицу регрессоров: 1, z, z², ..., z^degree."""
@@ -287,6 +219,7 @@ def forward_polynomial_selection(
     years = np.asarray(years, dtype=float)
     temperatures = np.asarray(temperatures, dtype=float)
 
+    # Центрирование и масштабирование времени улучшают численную устойчивость.
     year_mean = years.mean()
     year_std = years.std()
     if year_std == 0:
@@ -312,6 +245,7 @@ def forward_polynomial_selection(
         candidate_design = make_polynomial_design(z, degree)
         candidate_model = sm.OLS(temperatures, candidate_design).fit()
 
+        # Частный F-тест сравнивает две вложенные модели на одной выборке.
         f_statistic, p_value, _ = candidate_model.compare_f_test(current_model)
         candidate_rss = float(np.sum(candidate_model.resid ** 2))
         accepted = bool(np.isfinite(p_value) and p_value < alpha)
@@ -330,6 +264,8 @@ def forward_polynomial_selection(
             current_model = candidate_model
             accepted_models.append((degree, candidate_model))
         else:
+            # При прямом последовательном отборе останавливаемся,
+            # когда очередное добавление не даёт значимого улучшения.
             break
 
     selection_table = pd.DataFrame(selection_rows)
@@ -390,7 +326,7 @@ def polynomial_regression() -> None:
         temperatures,
         s=18,
         alpha=0.55,
-        label="Фактическая среднегодовая температура",
+        label="Модельная среднегодовая температура",
     )
     for degree, model in accepted_models:
         prediction = model.predict(make_polynomial_design(z_grid, degree))
@@ -398,13 +334,14 @@ def polynomial_regression() -> None:
 
     plt.xlabel("Год")
     plt.ylabel("Среднегодовая температура, °C")
-    plt.title("Полиномиальная регрессия среднегодовой температуры Санкт-Петербурга")
+    plt.title("Полиномиальная регрессия: модельные температуры Санкт-Петербурга")
     plt.grid(True, alpha=0.3)
     plt.legend()
     plt.tight_layout()
     plt.savefig(OUTPUT_DIR / "temperature_polynomial_models.png", dpi=170)
     plt.close()
 
+    # График изменения R² при последовательном добавлении степеней.
     plt.figure(figsize=(8, 5))
     plt.plot(
         selection_table["degree"],
@@ -434,17 +371,12 @@ def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     multiple_linear_regression()
     polynomial_regression()
+    print("\nЛабораторная работа выполнена.")
 
 
 if __name__ == "__main__":
     try:
         main()
-    except requests.RequestException as error:
-        print("\nОшибка загрузки данных с сайта:", error)
-        print(
-            "Проверьте подключение к интернету или откройте страницу вручную: "
-            f"{TEMPERATURE_URL}"
-        )
     except Exception as error:
         print(f"\nВо время выполнения возникла ошибка: {error}")
         raise

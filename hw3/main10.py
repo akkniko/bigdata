@@ -108,7 +108,6 @@ print("РЕЗУЛЬТАТЫ")
 print(
     f"Главная частота модельного ряда: {main_freq:.4f} Гц (амплитуда = {pos_amplitudes[main_freq_idx]:.2f})\n"
 )
-
 for alpha, trend in results_ema.items():
     mse = np.mean((trend - true_trend) ** 2)
     residuals = x - trend
@@ -128,14 +127,16 @@ for alpha, trend in results_ema.items():
     print(f"  MSE (ошибка относительно тренда): {mse:.4f}")
     print(f"  Среднее остатков: {res_mean:.4f} (t-test p-value = {p_val_t:.4f})")
     print(
-        f"  Поворотные точки: Z = {z_p:.2f}, p-value = {p_val_p:.4f} "
-        f"({'Случайны' if p_val_p > 0.05 else 'Зависимы'})"
+        f"  Критерий поворотных точек: количество = {p}, "
+        f"Z-статистика = {z_p:.2f}, p-value = {p_val_p:.4f} "
+        # f"({'Нет оснований отвергнуть случайность' if p_val_p > 0.05 else 'Есть основания отвергнуть случайность'})"
     )
     print(
-        f"  Кендалл tau: tau = {tau:.4f}, p-value = {p_val_tau:.4f} "
-        f"({'Нет тренда' if p_val_tau > 0.05 else 'Есть остаточный тренд'})"
+        f"  Корреляция Кендалла: tau = {tau:.4f}, p-value = {p_val_tau:.4f} "
+        # f"({'Нет оснований отвергнуть отсутствие тренда' if p_val_tau > 0.05 else 'Есть остаточный тренд'})"
     )
     print(
-        f"  Нормальность : W = {shapiro_stat:.4f}, p-value = {p_val_shapiro:.4f} "
-        f"({'Нормальные' if p_val_shapiro > 0.05 else 'Не нормальные'})\n"
+        f"  Нормальность (Шапиро-Уилк): W = {shapiro_stat:.4f}, "
+        f"p-value = {p_val_shapiro:.4f} "
+        # f"({'Нет оснований отвергнуть нормальность' if p_val_shapiro > 0.05 else 'Нормальность отвергается'})\n"
     )

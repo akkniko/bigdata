@@ -3,7 +3,6 @@
 import sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
-
 import numpy as np
 
 N_SIMULATIONS = 10_000
@@ -105,7 +104,7 @@ def main():
 
         for name, values in estimates.items():
             mean_value, variance = monte_carlo_statistics(values)
-            print(f"{distribution:<25} {name:<18} {mean_value:>12.6f} {variance:>14.6f}")
+            print(f"{distribution:<25} {name:<18} {mean_value:>18.12f} {variance:>18.12f}")
 
         print()
 
